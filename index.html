@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Website Builder</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+body {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+</style>
+</head>
+
+<body class="bg-slate-900 text-slate-100">
+
+<div class="flex flex-1 overflow-hidden">
+
+<!-- SIDEBAR -->
+<aside class="w-64 bg-slate-800 flex flex-col">
+  <div class="p-4">
+    <button id="newProjectBtn"
+      class="w-full bg-blue-600 hover:bg-blue-700 py-2 rounded font-semibold">
+      + New Project
+    </button>
+  </div>
+
+  <div id="projectList" class="flex-1 overflow-y-auto px-2 space-y-1"></div>
+
+  <div class="p-4 border-t border-slate-700">
+    <button id="openSettings" class="text-xl">⚙️</button>
+  </div>
+</aside>
+
+<!-- MAIN -->
+<main class="flex flex-col flex-1 overflow-hidden">
+
+<header class="flex justify-between items-center px-4 py-2 bg-slate-800 border-b border-slate-700">
+  <div>🔴 🟡 🟢</div>
+  <div class="space-x-2">
+    <button id="previewBtn" class="px-3 py-1 bg-slate-700 rounded">Preview</button>
+    <button id="codeBtn" class="px-3 py-1 bg-slate-700 rounded">Code</button>
+  </div>
+  <button id="downloadBtn" class="bg-green-600 px-3 py-1 rounded">Download</button>
+</header>
+
+<div id="contentArea"
+  class="flex-1 overflow-auto bg-slate-900 flex items-center justify-center text-slate-500">
+  Describe a website below to begin
+</div>
+
+<footer class="flex-shrink-0 bg-slate-800 border-t border-slate-700 p-3">
+  <div class="flex gap-2">
+    <textarea id="userInput"
+      class="flex-1 resize-none p-2 rounded bg-slate-900 border border-slate-700"
+      rows="2"
+      placeholder="Build a modern website..."></textarea>
+    <button id="sendBtn"
+      class="bg-blue-600 hover:bg-blue-700 px-4 rounded font-semibold">
+      Send
+    </button>
+  </div>
+
+  <div class="flex gap-2 mt-2">
+    <button id="improveBtn" class="bg-purple-600 px-3 py-1 rounded text-sm">Improve</button>
+    <button id="beautifyBtn" class="bg-pink-600 px-3 py-1 rounded text-sm">Beautify</button>
+    <button id="refactorBtn" class="bg-orange-600 px-3 py-1 rounded text-sm">Refactor</button>
+  </div>
+</footer>
+
+</main>
+</div>
+
+<!-- SETTINGS -->
+<div id="settingsModal"
+ class="fixed inset-0 bg-black/50 hidden items-center justify-center">
+<div class="bg-slate-800 p-6 rounded w-96 space-y-4">
+<h2 class="text-xl font-bold">Settings</h2>
+
+<input id="apiUrlInput" class="w-full p-2 bg-slate-900 rounded border border-slate-700"
+ value="https://openrouter.ai/api/v1/chat/completions">
+
+<input id="apiKeyInput" type="password"
+ class="w-full p-2 bg-slate-900 rounded border border-slate-700"
+ placeholder="API Key">
+
+<input id="modelInput"
+ class="w-full p-2 bg-slate-900 rounded border border-slate-700"
+ value="deepseek/deepseek-r1:free">
+
+<div class="flex justify-end gap-2">
+<button id="closeSettings" class="bg-slate-600 px-3 py-1 rounded">Close</button>
+<button id="saveSettings" class="bg-blue-600 px-3 py-1 rounded">Save</button>
+</div>
+</div>
+</div>
+
+<script>
+/* SYSTEM */
+const SYSTEM_PROMPT = "You are a web developer. Output ONLY raw HTML code. No markdown.";
+
+/* SETTINGS */
+const DEFAULT_API_URL = "https://openrouter.ai/api/v1/chat/completions";
+let settings = JSON.parse(localStorage.getItem("settings")) || {
+  apiUrl: DEFAULT_API_URL,
+  apiKey: "",
+  model: "deepseek/deepseek-r1:free"
+};
+
+/* STATE */
+let projects = JSON.parse(localStorage.getItem("projects")) || [];
+let active = null;
+let mode = "code";
+
+/* UTILS */
+function save() {
+  localStorage.setItem("projects", JSON.stringify(projects));
+  localStorage.setItem("settings", JSON.stringify(settings));
+}
+function esc(html){return html.replace(/"/g,"&quot;");}
+
+/* RENDER */
+function renderProjects(){
+  projectList.innerHTML="";
+  projects.forEach((p,i)=>{
+    const b=document.createElement("button");
+    b.textContent=p.name;
+    b.className="w-full px-3 py-2 rounded text-left "+
+      (i===active?"bg-blue-600":"bg-slate-700 hover:bg-slate-600");
+    b.onclick=()=>{active=i;renderView();renderProjects();};
+    projectList.appendChild(b);
+  });
+}
+
+function renderView(){
+  if(active===null)return;
+  const html=projects[active].html;
+  if(mode==="preview"){
+    contentArea.innerHTML=
+      `<iframe sandbox class="w-full h-full bg-white" srcdoc="${esc(html)}"></iframe>`;
+  }else{
+    contentArea.innerHTML=
+      `<textarea id="editor" class="w-full h-full p-4 bg-slate-900 border-0 resize-none">${html}</textarea>`;
+  }
+}
+
+/* API */
+async function callAI(prompt){
+  const r=await fetch(settings.apiUrl,{
+    method:"POST",
+    headers:{
+      "Content-Type":"application/json",
+      "Authorization":"Bearer "+settings.apiKey
+    },
+    body:JSON.stringify({
+      model:settings.model,
+      messages:[
+        {role:"system",content:SYSTEM_PROMPT},
+        {role:"user",content:prompt}
+      ]
+    })
+  });
+
+  const text=await r.text();
+  if(!r.ok){alert("API Error: "+text);return null;}
+  return JSON.parse(text).choices[0].message.content;
+}
+
+/* MAIN SEND */
+sendBtn.onclick=async()=>{
+  const p=userInput.value.trim();
+  if(!p)return;
+
+  sendBtn.disabled=true;sendBtn.textContent="Working...";
+  const html=await callAI(p);
+  sendBtn.disabled=false;sendBtn.textContent="Send";
+  if(!html)return;
+
+  projects.push({name:p.slice(0,30),html});
+  active=projects.length-1;
+  save();renderProjects();renderView();
+  userInput.value="";
+};
+
+/* TOOL ACTIONS */
+function toolAction(text){
+  if(active===null)return;
+  callAI(text+"\n\n"+projects[active].html)
+  .then(h=>{if(h){projects[active].html=h;save();renderView();}});
+}
+
+improveBtn.onclick=()=>toolAction("Improve this website UI and UX.");
+beautifyBtn.onclick=()=>toolAction("Beautify the design with modern styling.");
+refactorBtn.onclick=()=>toolAction("Refactor and clean this HTML.");
+
+/* UI */
+previewBtn.onclick=()=>{mode="preview";renderView();}
+codeBtn.onclick=()=>{mode="code";renderView();}
+downloadBtn.onclick=()=>{
+  if(active===null)return;
+  const b=new Blob([projects[active].html],{type:"text/html"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(b);a.download="index.html";a.click();
+};
+newProjectBtn.onclick=()=>{active=null;contentArea.textContent="Describe a website below";};
+
+openSettings.onclick=()=>{
+  apiUrlInput.value=settings.apiUrl;
+  apiKeyInput.value=settings.apiKey;
+  modelInput.value=settings.model;
+  settingsModal.classList.remove("hidden");
+};
+closeSettings.onclick=()=>settingsModal.classList.add("hidden");
+saveSettings.onclick=()=>{
+  settings.apiUrl=apiUrlInput.value||DEFAULT_API_URL;
+  settings.apiKey=apiKeyInput.value;
+  settings.model=modelInput.value;
+  save();settingsModal.classList.add("hidden");
+};
+
+renderProjects();
+</script>
+
+</body>
+</html>
